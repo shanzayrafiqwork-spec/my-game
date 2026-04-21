@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Galaxy Defender PRO - Fixed</title>
+
+<style>
+html, body {
+    margin: 0;
+    padding: 0;
+    background: black;
+    overflow: hidden;
+    touch-action: none;
+    overscroll-behavior: none;
+    position: fixed;
+    width: 100%;
+}
+
+body {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+}
+
+#game-box {
+    position: relative;
+    border: 3px solid #00d4ff;
+}
+
+#top-bar {
+    position: absolute;
+    top: 0;
+    width: 100%;
+    height: 50px;
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    color: white;
+    z-index: 10;
+}
+
+canvas {
+    display: block;
+    touch-action: none;
+}
+
+.screen {
+    position: absolute;
+    inset: 0;
+    background: rgba(0,0,0,0.9);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-direction: column;
+    color: white;
+    z-index: 20;
+}
+
+button { padding: 10px 25px; font-size: 18px; }
+.hidden { display: none; }
+</style>
+</head>
+
+<body>
+
+<div id="game-box">
+
+<div id="top-bar">
+    <div>Score: <span id="live-score-ui">0</span></div>
+    <div>Level: <span id="level-ui">1</span></div>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="start-screen" class="screen">
+    <h1>GALAXY DEFENDER 🚀</h1>
+    <button onclick="beginGame()">START</button>
+</div>
+
+<div id="end-screen" class="screen hidden">
+    <h1>GAME OVER</h1>
+    <p id="cause"></p>
+    <h2 id="final-score-val"></h2>
+    <button onclick="location.reload()">RESTART</button>
+</div>
+
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// STOP PAGE SCROLL (MAIN FIX)
+document.body.addEventListener("touchmove", function(e){
+    e.preventDefault();
+}, { passive: false });
+
+// RESPONSIVE
+function resizeCanvas(){
+    canvas.width = window.innerWidth * 0.95;
+    canvas.height = window.innerHeight * 0.9;
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+// GAME STATE
+let score = 0;
+let level = 1;
+let isPlaying = false;
+
+const ship = {x:100, y:100, w:40, h:40};
+const lasers = [];
+const enemies = [];
+const explosions = [];
+
+// STARS
+const stars = [];
+for(let i=0;i<120;i++){
+    stars.push({
+        x: Math.random()*window.innerWidth,
+        y: Math.random()*window.innerHeight,
+        size: Math.random()*2
+    });
+}
+
+// TOUCH
+let tx=null, ty=null;
+
+canvas.addEventListener("touchmove",(e)=>{
+    e.preventDefault();
+    const r = canvas.getBoundingClientRect();
+    tx = e.touches[0].clientX - r.left;
+    ty = e.touches[0].clientY - r.top;
+},{passive:false});
+
+canvas.addEventListener("touchstart",(e)=>{
+    e.preventDefault();
+    if(isPlaying){
+        lasers.push({x:ship.x+15,y:ship.y});
+        shootSound();
+    }
+},{passive:false});
+
+// MOUSE (optional desktop)
+canvas.addEventListener("mousemove",(e)=>{
+    const r = canvas.getBoundingClientRect();
+    tx = e.clientX - r.left;
+    ty = e.clientY - r.top;
+});
+
+canvas.addEventListener("click",()=>{
+    if(isPlaying){
+        lasers.push({x:ship.x+15,y:ship.y});
+        shootSound();
+    }
+});
+
+// SOUND
+const audio = new (window.AudioContext || window.webkitAudioContext)();
+
+function shootSound(){
+    const o = audio.createOscillator();
+    o.frequency.value = 500;
+    o.connect(audio.destination);
+    o.start();
+    o.stop(audio.currentTime+0.1);
+}
+
+function hitSound(){
+    const o = audio.createOscillator();
+    o.frequency.value = 120;
+    o.connect(audio.destination);
+    o.start();
+    o.stop(audio.currentTime+0.2);
+}
+
+function beginGame(){
+    document.getElementById("start-screen").classList.add("hidden");
+    isPlaying = true;
+    spawnEnemy();
+    loop();
+}
+
+function spawnEnemy(){
+    if(!isPlaying) return;
+
+    enemies.push({
+        x: Math.random()*(canvas.width-40),
+        y:-40,
+        size:40,
+        speed: 2 + Math.log(level+1)*2
+    });
+
+    setTimeout(spawnEnemy,800);
+}
+
+function loop(){
+    if(!isPlaying) return;
+
+    ctx.fillStyle="black";
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+
+    // STARS
+    ctx.fillStyle="white";
+    stars.forEach(s=>{
+        s.y += 0.5;
+        if(s.y>canvas.height) s.y=0;
+        ctx.fillRect(s.x,s.y,s.size,s.size);
+    });
+
+    // MOVE SHIP
+    if(tx!==null){
+        ship.x += (tx - ship.x - ship.w/2)*0.2;
+        ship.y += (ty - ship.y - ship.h/2)*0.2;
+    }
+
+    // WALL
+    if(ship.x<0 || ship.x+ship.w>canvas.width || ship.y<50 || ship.y+ship.h>canvas.height){
+        finishGame("Wall Hit");
+        return;
+    }
+
+    // SHIP
+    ctx.shadowColor="#00d4ff";
+    ctx.shadowBlur=20;
+    ctx.fillStyle="#00d4ff";
+    ctx.fillRect(ship.x,ship.y,ship.w,ship.h);
+    ctx.shadowBlur=0;
+
+    // LASERS
+    lasers.forEach((l,i)=>{
+        l.y-=10;
+        ctx.shadowColor="yellow";
+        ctx.shadowBlur=15;
+        ctx.fillStyle="yellow";
+        ctx.fillRect(l.x,l.y,5,15);
+        ctx.shadowBlur=0;
+
+        if(l.y<0) lasers.splice(i,1);
+    });
+
+    // ENEMIES
+    enemies.forEach((en,ei)=>{
+        en.y+=en.speed;
+
+        ctx.fillStyle="red";
+        ctx.beginPath();
+        ctx.arc(en.x+20,en.y+20,20,0,Math.PI*2);
+        ctx.fill();
+
+        // HIT
+        lasers.forEach((l,li)=>{
+            if(l.x<en.x+40 && l.x+5>en.x && l.y<en.y+40 && l.y+15>en.y){
+                enemies.splice(ei,1);
+                lasers.splice(li,1);
+
+                explosions.push({x:en.x+20,y:en.y+20,size:0});
+
+                score+=10;
+                document.getElementById("live-score-ui").innerText=score;
+
+                if(score%100===0){
+                    level++;
+                    document.getElementById("level-ui").innerText=level;
+                }
+
+                hitSound();
+            }
+        });
+
+        if(ship.x<en.x+40 && ship.x+ship.w>en.x && ship.y<en.y+40 && ship.y+ship.h>en.y){
+            finishGame("Ship Destroyed");
+        }
+
+        if(en.y>canvas.height) enemies.splice(ei,1);
+    });
+
+    // EXPLOSION
+    explosions.forEach((ex,i)=>{
+        ex.size+=2;
+        ctx.strokeStyle="orange";
+        ctx.beginPath();
+        ctx.arc(ex.x,ex.y,ex.size,0,Math.PI*2);
+        ctx.stroke();
+        if(ex.size>25) explosions.splice(i,1);
+    });
+
+    requestAnimationFrame(loop);
+}
+
+function finishGame(reason){
+    isPlaying=false;
+    document.getElementById("final-score-val").innerText=score;
+    document.getElementById("cause").innerText=reason;
+    document.getElementById("end-screen").classList.remove("hidden");
+}
+</script>
+
+</body>
+</html>
